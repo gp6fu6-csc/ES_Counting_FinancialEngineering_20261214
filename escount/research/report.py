@@ -35,7 +35,8 @@ from escount.research.evaluate import wilson_interval
 PROJECT_CASES = ("20260904-thinkness02_postition1", "20260904-thinkness02_postition2", "Ring-type", "T-type")
 CASE_FILES = ("parameters.csv", "best_params.json", "results.tsv", "per_image.csv", "roi_overlay.png",
               "gt_vs_pred_train.png", "gt_vs_pred_test.png", "param_importance.png")
-COMPARISON_FILES = ("accuracy_overview.png", "accuracy_train.png", "accuracy_test.png", "param_correlation.png",
+COMPARISON_FILES = ("accuracy_overview.png", "accuracy_train.png", "accuracy_test.png", "accuracy_overview_simple.png",
+                    "accuracy_train_simple.png", "accuracy_test_simple.png", "param_correlation.png",
                     "accuracy.csv", "param_correlation.csv")
 MAX_PER_FIGURE = 5
 DEFAULT_LABELS = {"train": "Training（訓練資料）", "test": "Testing（測試資料）"}   # legend texts; overridable
@@ -171,15 +172,77 @@ def draw_split(draw, path, items, size=MAX_PER_FIGURE):
     return written
 
 
+def _pieces(token, width):
+    """A `_` segment as wrap pieces: whole if it fits, else split at `-` (kept), else cut every `width` characters."""
+    if len(token) <= width:
+        return [token]
+    parts = token.split("-")
+    if len(parts) > 1:
+        return [p + ("-" if i < len(parts) - 1 else "") for i, p in enumerate(parts) if p]
+    return [token[i:i + width] for i in range(0, len(token), width)]
+
+
+def _pack(tokens, width):
+    """Greedy line packing of `_`-separated tokens; a `-` piece continues its token without a separator."""
+    lines, current = [], ""
+    for token in tokens:
+        first = True
+        for piece in _pieces(token, width):
+            glue = "_" if first else ""
+            if not current:
+                current = piece
+            elif len(current) + len(glue) + len(piece) <= width:
+                current += glue + piece
+            else:
+                lines.append(current)
+                current = piece
+            first = False
+    return lines + ([current] if current else [])
+
+
+def _abbreviate(token, keep=8):
+    return token if len(token) <= keep + 2 else token[:keep] + "."
+
+
+def case_label(case, per_line=14, max_lines=4):
+    """Full project name on as few lines as fit `per_line` characters: `<folder>` / `@<variant>`, wrapped at `_`
+    (then `-`). Only when more than `max_lines` lines are needed is each long segment abbreviated (first 8
+    characters + ".")."""
+    base, at, variant = case.partition("@")
+    parts = [p for p in (base, at + variant if at else "") if p]
+
+    def lines_of(shorten):
+        out = []
+        for part in parts:
+            tokens = part.split("_")
+            out += _pack([_abbreviate(t) for t in tokens] if shorten else tokens, per_line)
+        return out
+
+    lines = lines_of(False)
+    if len(lines) > max_lines:
+        lines = lines_of(True)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines - 1] + [lines[max_lines - 1] + "…"]
+    return "\n".join(lines)
+
+def case_ticks(ax, cases, fontsize=19):
+    """x tick labels = full project names, wrapped so that neighbours do not collide."""
+    per_line = max(13, int(ax.get_figure().get_figwidth() * 72 * 0.88 / max(len(cases), 1) / (0.62 * fontsize)))
+    ax.set_xticks(range(len(cases)), [case_label(c, per_line) for c in cases], fontsize=fontsize, linespacing=1.15)
+
+
 def rotated_labels(ax, labels, positions=None):
     positions = range(len(labels)) if positions is None else positions
     ax.set_xticks(list(positions), labels, rotation=20 if len(labels) > 3 else 0, ha="right" if len(labels) > 3 else "center",
                   rotation_mode="anchor")
 
 
-def accuracy_drawer(rows, metric, series, title, names=None):
-    """Grouped bars (one group per case): series is a subset of ("train", "test"); `names` = legend texts."""
+def accuracy_drawer(rows, metric, series, title, names=None, simple=False):
+    """Grouped bars (one group per case): series is a subset of ("train", "test"); `names` = legend texts.
+    simple=True: only the bars and a plain Training / Testing legend (no values, no confidence interval)."""
     names = {**DEFAULT_LABELS, **(names or {})}
+    if simple:
+        names = {key: text.split("（")[0].strip() for key, text in names.items()}
     vertical = len(series) > 1                  # two bars per case: labels stand upright so neighbours never overlap
     colours = {"train": TRAIN_COLOUR, "test": TEST_COLOUR}
 
@@ -203,15 +266,21 @@ def accuracy_drawer(rows, metric, series, title, names=None):
                     label = (f"{stats['hits']}/{stats['total']}  {100 * stats['hit_rate']:.0f}%" if vertical
                              else f"{stats['hits']}/{stats['total']}\n{100 * stats['hit_rate']:.0f}%")
                     low, high = value - 100 * stats["low"], 100 * stats["high"] - value
+                if simple:
+                    low = high = 0.0
                 ax.bar(x, value, width * 0.92, color=colours[key], label=names[key] if position == 0 else None,
-                       yerr=None if metric == "mae" else [[low], [high]], capsize=5)
-                ax.text(x, value + high + (0.025 * max(top, 1)), label, ha="center", va="bottom", fontsize=17,
-                        rotation=90 if vertical else 0)
+                       yerr=None if metric == "mae" or simple else [[low], [high]], capsize=5)
+                if not simple:
+                    ax.text(x, value + high + (0.025 * max(top, 1)), label, ha="center", va="bottom", fontsize=17,
+                            rotation=90 if vertical else 0)
                 top = max(top, value + high)
-        ax.set_ylim(0, (top * (1.6 if vertical else 1.3)) if metric == "mae" else (170 if vertical else 135))
+        if simple:
+            ax.set_ylim(0, (top * 1.3) if metric == "mae" else 125)       # head room for the legend
+        else:
+            ax.set_ylim(0, (top * (1.6 if vertical else 1.3)) if metric == "mae" else (170 if vertical else 135))
         if metric != "mae":
             ax.set_yticks(range(0, 101, 20))         # the head room above 100 % only carries the labels
-        rotated_labels(ax, [short(c) for c in items])
+        case_ticks(ax, items, 19 if len(items) <= 5 else 14)
         ax.set_ylabel("MAE（片）" if metric == "mae" else "完全命中率 (%)")
         ax.set_title(title + note)
         ax.grid(axis="y", alpha=0.3)
@@ -464,7 +533,7 @@ def correlation_drawer(table):
                 value = matrix[row, column]
                 ax.text(column, row, "—" if np.isnan(value) else f"{value:+.2f}", ha="center", va="center", fontsize=20,
                         color="black" if np.isnan(value) or abs(value) < 0.6 else "white")
-        ax.set_xticks(range(len(columns)), [short(c) for c in columns], rotation=20, ha="right", rotation_mode="anchor")
+        case_ticks(ax, columns, 17)
         ax.set_yticks(range(matrix.shape[0]), [param_label(n) for n in table.index])
         fig.colorbar(image, ax=ax, label="Spearman ρ　紅 = 數值越大分數越高　藍 = 數值越小分數越高")
         ax.set_title("參數 vs 準確度的相關性（所有 trial；— = 無法估計）" + note)
@@ -663,6 +732,8 @@ def build_report(out_root=paths.report_out(), cases=None, research_root=paths.re
                                 ("accuracy_train.png", ("train",), "各專案 Training 準確度（LOIO）"),
                                 ("accuracy_test.png", ("test",), "各專案 Testing 準確度（未參與訓練）")):
         draw_split(accuracy_drawer(score_rows, metric, series, title, labels), comparison_dir / name, shown)
+        draw_split(accuracy_drawer(score_rows, metric, series, title, labels, simple=True),
+                   comparison_dir / name.replace(".png", "_simple.png"), shown)
     accuracy = pd.DataFrame([{"case": r["case"], **{f"{k}_{m}": (r[k] or {}).get(m) for k in ("train", "test")
                                                     for m in ("hits", "total", "hit_rate", "mae")}} for r in score_rows])
     accuracy.to_csv(comparison_dir / "accuracy.csv", index=False, encoding="utf-8-sig")

@@ -57,6 +57,8 @@ class AnalysisTests(unittest.TestCase):
         self.assertIn("5/6", html)
         self.assertIn("data:image/png;base64,", html)
         self.assertTrue((out / "accuracy_overview.png").is_file())
+        self.assertTrue((out / "accuracy_overview_simple.png").is_file())        # plain set: no values, no interval
+        self.assertIn("簡化版", html)
 
     def test_missing_inference_without_permission_is_an_error(self):
         import shutil

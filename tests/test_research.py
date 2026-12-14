@@ -166,8 +166,9 @@ class ReportTests(unittest.TestCase):
             out = build_report(root / "report", cases, root / "research", root / "candidates",
                                f"sqlite:///{(root / 'study.db').as_posix()}", root / "profiles",
                                root / "missing_general.json", log=lambda *_: None)
-            names = sorted(p.name for p in (out / "comparison").glob("accuracy_overview*.png"))
-            self.assertEqual(names, ["accuracy_overview.png", "accuracy_overview_part1.png", "accuracy_overview_part2.png"])
+            for stem in ("accuracy_overview", "accuracy_overview_simple"):             # full and plain set, both split
+                names = sorted(p.name for p in (out / "comparison").glob(f"{stem}*.png") if ("simple" in p.name) == ("simple" in stem))
+                self.assertEqual(names, [f"{stem}.png", f"{stem}_part1.png", f"{stem}_part2.png"])
 
     def test_mae_track_report_scores_by_mae(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

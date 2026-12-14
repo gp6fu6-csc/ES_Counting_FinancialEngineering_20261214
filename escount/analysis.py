@@ -138,12 +138,14 @@ def build_analysis(cases, profiles_root=None, data_root="Data", out_root=None, i
                           "誤差": (detail["Pred"] - detail["GT"]).round(2),
                           "命中": (detail["Pred"].round() == detail["GT"]).map({True: "✔", False: "✘"})})[RESULT_COLUMNS]
     table.to_csv(out_dir / "result.csv", index=False, encoding="utf-8-sig")
-    pngs = []
+    pngs, simple = [], []
     for name, series, title in (("accuracy_overview.png", ("train", "test"), "各專案命中率：Training vs Testing"),
                                 ("accuracy_train.png", ("train",), "各專案 Training 命中率"),
                                 ("accuracy_test.png", ("test",), "各專案 Testing 命中率")):
         pngs += draw_split(accuracy_drawer(score_rows, "hit", series, title, labels), out_dir / name,
                            [row["case"] for row in score_rows])
+        simple += draw_split(accuracy_drawer(score_rows, "hit", series, title, labels, simple=True),
+                             out_dir / name.replace(".png", "_simple.png"), [row["case"] for row in score_rows])
     sections = {}
     if curves:
         from escount.analysis_curves import build_curves
@@ -154,12 +156,12 @@ def build_analysis(cases, profiles_root=None, data_root="Data", out_root=None, i
                                           cache_root or paths.features_root(), research_root or paths.research_root(),
                                           candidates_root or paths.candidates_root(), log)
     _write_html(out_dir / "report.html", created.isoformat(timespec="seconds"), pd.DataFrame(summary), pngs, table,
-                sections)
+                sections, simple)
     log(f"[analysis] wrote {out_dir.resolve()}")
     return out_dir
 
 
-def _write_html(path, created, summary, pngs, table, sections=None):
+def _write_html(path, created, summary, pngs, table, sections=None, simple=()):
     style = ("body{font-family:'Microsoft JhengHei',sans-serif;margin:24px;background:#fafafa;color:#222;font-size:18px}"
              "table{border-collapse:collapse;margin:8px 0 16px;font-size:16px}"
              "th,td{border:1px solid #ccc;padding:4px 10px;text-align:left}th{background:#e8eef6;position:sticky;top:0}"
@@ -174,8 +176,9 @@ def _write_html(path, created, summary, pngs, table, sections=None):
              f"<style>{style}</style></head><body>", "<h1>預測結果分析</h1>", f"<p>產生時間：{html.escape(created)}</p>",
              "<p>Training = 正式推論模型對訓練影像的預測（模型看過這些影像，偏樂觀）；Testing = test.txt 與 testX.png "
              "一對一相符的未參與訓練影像；「誠實估計」= select-rois 的留一影像驗證。命中 = 四捨五入後等於 GT。</p>",
-             "<h2>各專案摘要</h2>", _table(summary), "<h2>命中率對比</h2>",
-             *[_img(p, p.name) for p in pngs]]
+             "<h2>各專案摘要</h2>", _table(summary), "<h2>命中率對比（完整標示：命中數、百分比、95% 信賴區間）</h2>",
+             *[_img(p, p.name) for p in pngs], "<h2>命中率對比（簡化版：只標示 Training / Testing）</h2>",
+             *[_img(p, p.name) for p in simple]]
     for case, items in (sections or {}).items():
         parts.append(f"<h2>{html.escape(case)}：準確度隨訓練進度的變化</h2>")
         for title, images, note in items:

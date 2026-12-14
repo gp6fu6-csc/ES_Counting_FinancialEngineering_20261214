@@ -47,3 +47,13 @@ class CurveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LabelTests(unittest.TestCase):
+    def test_full_project_names_are_wrapped_at_underscores(self):
+        from escount.research.report import case_label
+
+        self.assertEqual(case_label("Container_02"), "Container_02")
+        self.assertEqual(case_label("press-Red-20@n4_r16_w30_container_20", 14),
+                         "press-Red-20\n@n4_r16_w30\ncontainer_20")
+        self.assertEqual(case_label("20261020_TH01mm_03x_non-press", 16), "20261020_TH01mm\n03x_non-press")
+        self.assertNotIn("…", case_label("a" * 8 + "_" + "b" * 8 + "_" + "c" * 8 + "@" + "d" * 40, 13))
