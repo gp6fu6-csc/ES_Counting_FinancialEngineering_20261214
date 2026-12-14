@@ -1,7 +1,7 @@
 [project]
 name = "escount"
 version = "0.1.0"
-description = "ESCounting V4: electrical-steel lamination counting with financial-engineering indicators"
+description = "ESCounting V5: electrical-steel lamination counting with financial-engineering indicators"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.13"

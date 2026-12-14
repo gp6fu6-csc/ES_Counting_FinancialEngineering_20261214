@@ -495,7 +495,7 @@ def create_app(config=ServerConfig()):
         if config.results_root:
             return Path(config.results_root) / case
         return paths.latest_inference_dir(profile_case(case), state.profiles_root, run=split_case(case)[2])
-    app = FastAPI(title="ESCounting V4 inference server", version=__version__,
+    app = FastAPI(title="ESCounting V5 inference server", version=__version__,
                   description="Sheet-count inference for LabVIEW / other systems. See docs/labview_api.md.")
     app.state.server = state
 
