@@ -59,6 +59,10 @@ class AnalysisTests(unittest.TestCase):
         self.assertTrue((out / "accuracy_overview.png").is_file())
         self.assertTrue((out / "accuracy_overview_simple.png").is_file())        # plain set: no values, no interval
         self.assertIn("簡化版", html)
+        self.assertTrue((out / "gt_vs_pred" / "all_training.png").is_file())      # GT vs Pred of every chosen project
+        self.assertTrue((out / "gt_vs_pred" / "all_testing.png").is_file())
+        self.assertTrue((out / "gt_vs_pred" / "A.png").is_file())
+        self.assertIn("GT vs Predict", html)
 
     def test_missing_inference_without_permission_is_an_error(self):
         import shutil

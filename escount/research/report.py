@@ -321,7 +321,7 @@ def gt_pred_drawer(frame, title, colour):
             rows = frame[frame["project"] == project]
             ok = np.rint(rows["prediction"].astype(float)) == rows["GT"].astype(float)
             colour_i = colour if len(projects) == 1 else palette(index % 10)
-            label = f"{short(project)}  {int(ok.sum())}/{len(rows)}"
+            label = f"{project}  {int(ok.sum())}/{len(rows)}"
             ax.scatter(rows["GT"][ok], rows["prediction"][ok], s=140, color=colour_i, alpha=0.85, label=label)
             ax.scatter(rows["GT"][~ok], rows["prediction"][~ok], s=190, color=colour_i, marker="x", linewidths=3)
         ax.set_xlim(low, high)

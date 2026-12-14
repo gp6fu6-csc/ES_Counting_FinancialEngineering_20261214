@@ -17,7 +17,12 @@ import pandas as pd
 from escount import paths
 from escount.inference.engine import PREDICTIONS_NAME
 from escount.research import figures, testset
-from escount.research.report import _img, _table, accuracy_drawer, draw_split, score_stats, stat_text
+import matplotlib
+import numpy as np
+
+from escount.research.report import (
+    TEST_COLOUR, TRAIN_COLOUR, _img, _table, accuracy_drawer, draw_split, gt_pred_drawer, score_stats, stat_text,
+)
 from escount.variants import VARIANT_SEP, base_case
 
 TEST_RE = re.compile(r"test(\d+)\.png")
@@ -26,6 +31,37 @@ RESULT_COLUMNS = ["專案", "資料", "影像", "GT", "Pred", "誤差", "命中"
 
 def pct(value):
     return f"{100 * value:.1f}%"
+
+
+def plot_case_gt_pred(path, case, rows):
+    """GT vs Pred of one project: Training (blue) and Testing (orange) in one figure; dashed y = x is an exact hit,
+    the band is +-0.5; a cross marks a miss."""
+    data = rows.dropna(subset=["Pred"])
+    if data.empty:
+        return figures.placeholder(path, f"{case}：GT vs Predict", "沒有預測資料")
+    low, high = min(data["GT"].min(), data["Pred"].min()) - 2, max(data["GT"].max(), data["Pred"].max()) + 2
+    fig, ax = figures.new_figure()
+    line = np.array([low, high])
+    ax.fill_between(line, line - 0.5, line + 0.5, color="#2ca02c", alpha=0.12, label="±0.5（四捨五入後命中）")
+    ax.plot(line, line, "--", color="#444444", linewidth=2, label="完全命中 y = x")
+    for split, colour, marker in (("Training", TRAIN_COLOUR, "o"), ("Testing", TEST_COLOUR, "D")):
+        every = rows[rows["split"] == split]
+        if every.empty:
+            continue
+        part = every.dropna(subset=["Pred"])
+        ok = part["Pred"].round() == part["GT"]
+        ax.scatter(part["GT"][ok], part["Pred"][ok], s=150, color=colour, marker=marker, alpha=0.85,
+                   label=f"{split}  {int(ok.sum())}/{len(every)}")
+        ax.scatter(part["GT"][~ok], part["Pred"][~ok], s=220, color=colour, marker="x", linewidths=3.5)
+    ax.set_xlim(low, high)
+    ax.set_ylim(low, high)
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_xlabel("GT（實際片數）")
+    ax.set_ylabel("Predict（預測片數）")
+    ax.set_title(f"{case}：GT vs Predict　● ◆ 命中　× 未命中", fontsize=22)
+    ax.grid(alpha=0.3)
+    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    return figures.save(fig, path)
 
 
 def trained_cases(profiles_root, data_root, variants=False):
@@ -146,6 +182,21 @@ def build_analysis(cases, profiles_root=None, data_root="Data", out_root=None, i
                            [row["case"] for row in score_rows])
         simple += draw_split(accuracy_drawer(score_rows, "hit", series, title, labels, simple=True),
                              out_dir / name.replace(".png", "_simple.png"), [row["case"] for row in score_rows])
+    scatter = []                       # (title, [png]) GT vs Pred of the chosen projects
+    folder = out_dir / "gt_vs_pred"
+    for split, colour in (("Training", TRAIN_COLOUR), ("Testing", TEST_COLOUR)):
+        rows = detail[detail["split"] == split].rename(columns={"Pred": "prediction"})
+        rows = rows[["project", "GT", "prediction"]].dropna()
+        title = f"全部專案 {split} GT vs Predict"
+        target = folder / f"all_{split.lower()}.png"
+        if rows.empty:
+            scatter.append((title, [figures.placeholder(target, title, "沒有 test 影像" if split == "Testing" else "沒有資料")]))
+            continue
+        scatter.append((title, draw_split(gt_pred_drawer(rows, title, colour), target,
+                                          list(dict.fromkeys(rows["project"])))))
+    for case in cases:
+        scatter.append((f"{case}：Training + Testing GT vs Predict",
+                        [plot_case_gt_pred(folder / f"{case}.png", case, detail[detail["project"] == case])]))
     sections = {}
     if curves:
         from escount.analysis_curves import build_curves
@@ -156,12 +207,12 @@ def build_analysis(cases, profiles_root=None, data_root="Data", out_root=None, i
                                           cache_root or paths.features_root(), research_root or paths.research_root(),
                                           candidates_root or paths.candidates_root(), log)
     _write_html(out_dir / "report.html", created.isoformat(timespec="seconds"), pd.DataFrame(summary), pngs, table,
-                sections, simple)
+                sections, simple, scatter)
     log(f"[analysis] wrote {out_dir.resolve()}")
     return out_dir
 
 
-def _write_html(path, created, summary, pngs, table, sections=None, simple=()):
+def _write_html(path, created, summary, pngs, table, sections=None, simple=(), scatter=()):
     style = ("body{font-family:'Microsoft JhengHei',sans-serif;margin:24px;background:#fafafa;color:#222;font-size:18px}"
              "table{border-collapse:collapse;margin:8px 0 16px;font-size:16px}"
              "th,td{border:1px solid #ccc;padding:4px 10px;text-align:left}th{background:#e8eef6;position:sticky;top:0}"
@@ -178,7 +229,9 @@ def _write_html(path, created, summary, pngs, table, sections=None, simple=()):
              "一對一相符的未參與訓練影像；「誠實估計」= select-rois 的留一影像驗證。命中 = 四捨五入後等於 GT。</p>",
              "<h2>各專案摘要</h2>", _table(summary), "<h2>命中率對比（完整標示：命中數、百分比、95% 信賴區間）</h2>",
              *[_img(p, p.name) for p in pngs], "<h2>命中率對比（簡化版：只標示 Training / Testing）</h2>",
-             *[_img(p, p.name) for p in simple]]
+             *[_img(p, p.name) for p in simple], "<h2>GT vs Predict</h2>"]
+    for title, images in scatter:
+        parts += [f"<h3>{html.escape(title)}</h3>", *[_img(p, p.name) for p in images]]
     for case, items in (sections or {}).items():
         parts.append(f"<h2>{html.escape(case)}：準確度隨訓練進度的變化</h2>")
         for title, images, note in items:
