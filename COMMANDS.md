@@ -1,8 +1,8 @@
-# ESCounting V4 指令速查手冊 (Command Reference Guide)
+# ESCounting V5 指令速查手冊 (Command Reference Guide)
 
 > **輸出位置已改版**：所有預設輸出集中在 `Output/`，各路徑皆可調整。新結構、覆寫方式與舊路徑對照請見 [docs/OUTPUT_LAYOUT.md](docs/OUTPUT_LAYOUT.md)；本文件內舊的 `outputs/`、`research/`、`candidates/` 範例路徑請依該文件對照。
 
-本手冊彙整 ESCounting V4 系統之完整操作指令、參數說明、網頁界面操作、推論 Sample Code 與 AutoResearch 專題研究腳本。
+本手冊彙整 ESCounting V5 系統之完整操作指令、參數說明、網頁界面操作、推論 Sample Code 與 AutoResearch 專題研究腳本。
 
 ---
 

@@ -1,4 +1,4 @@
-# ESCounting V4 推論 Server：LabVIEW 呼叫說明
+# ESCounting V5 推論 Server：LabVIEW 呼叫說明
 
 `escount serve` 啟動 FastAPI 推論服務，LabVIEW（或任何能送 HTTP 的語言）可用兩種方式送圖：
 **檔案路徑**（Server 自己讀圖）或**影像資料**（PNG/BMP 位元組直接上傳）。互動式 API 文件（OpenAPI / Swagger UI）在 `http://127.0.0.1:<port>/docs`。
@@ -15,7 +15,7 @@ uv run escount serve --port 8000 --root Data --root D:\Images
 | `--host` | `127.0.0.1` | 綁定位址；只接受本機（`127.0.0.1` / `localhost` / `::1`），其他位址拒絕啟動；非本機 Host 標頭回 400 |
 | `--port` | `8000` | 連接埠 |
 | `--root` | `Data` | `/infer/path` 只允許讀取這些資料夾內的檔案（可重複指定） |
-| `--profiles-root` | `outputs/projects` | 專案設定檔（`project.json`、`model/`）所在處 |
+| `--profiles-root` | `Output` | 專案設定檔（`project.json`、`model/`）所在處 |
 | `--config` | `configs/general.json` | General 模型設定（決定正式 General 模型） |
 
 推論採單一行程、單執行緒 CPU，依序處理（同時只跑一張），不寫任何輸出檔。
@@ -51,7 +51,7 @@ Body（可省略）：`{"model": "project"}` 或 `{"model": "general"}`（以該
 ### `POST /infer/path`（模式 A：傳檔案路徑）
 Header `Content-Type: application/json`；Body：
 ```json
-{"path": "F:\\Kiro\\20261005_ESCounting_V4\\Data\\T-type\\160.png", "project": "T-type", "model": "project"}
+{"path": "F:\\Kiro\\20261005_ESCounting_V5\\Data\\T-type\\160.png", "project": "T-type", "model": "project"}
 ```
 `project`、`model` 可省略（使用目前載入的專案）。加 `"summary": true` = 只回傳精簡 JSON（見下方「精簡回應」）。路徑經 `resolve()` 後必須位於 `--root` 指定的資料夾內；含 `..` 或在範圍外 → **403**；檔案不存在 → 404；副檔名非 `.png/.bmp` → 415。相對路徑以 Server 啟動目錄為基準，建議一律用絕對路徑（JSON 字串中的 `\` 要寫成 `\\`）。
 

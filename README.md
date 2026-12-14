@@ -1,4 +1,4 @@
-# ESCounting V4（電磁鋼片計數）
+# ESCounting V5（電磁鋼片計數）
 
 > **輸出位置已改版**：所有預設輸出集中在 `Output/`，各路徑皆可調整。新結構、覆寫方式與舊路徑對照請見 [docs/OUTPUT_LAYOUT.md](docs/OUTPUT_LAYOUT.md)；本文件內舊的 `outputs/`、`research/`、`candidates/` 範例路徑請依該文件對照。
 
@@ -6,7 +6,13 @@
 並提供 CLI、推論 Server（供 LabVIEW 等系統呼叫）與網頁 UI。完整規劃見
 [docs/實作計畫_ESCounting_V4.md](docs/實作計畫_ESCounting_V4.md)。
 
-> 狀態：草稿（Task 1：專案骨架與既有程式遷移）。後續功能依計畫逐步加入。
+## V5 更新重點
+- **輸出集中在 `Output/`**：模型與校正、推論結果（每次一個時間資料夾）、研究報告、AutoResearch 狀態、特徵快取都在這裡；每個路徑皆可調整（`--output-root`、環境變數 `ESCOUNT_OUTPUT_ROOT`、`configs/general.json` 的 `output_root`），細節見 [docs/OUTPUT_LAYOUT.md](docs/OUTPUT_LAYOUT.md)。
+- **Test 資料集**：資料夾有 `test.txt`（`<N>.<片數>`）且與 `testX.png` 一對一相符時，AutoResearch 會用最佳設定對 test 影像評分（不參與訓練、ROI 選擇與排名）。
+- **新版研究報告**：研究概述、可調參數表（搜尋範圍 / 最佳值 / 權重）、ROI 疊圖、Training / Testing 的 GT vs Pred、跨專案準確度對比與參數相關性；超過 5 筆的圖自動拆分。
+- **網頁「分析」分頁**：點選已訓練的資料集（點一下選取、連點兩下取消），產生 Training / Testing 命中率對比、逐張 GT / Pred 表，以及準確度隨訓練輪數與 AutoResearch trial 的曲線（指令：`escount analysis`）。
+- **批次訓練可指定模板資料夾**：未校正的資料夾自動套用模板的遮罩、旋轉 ROI 與條帶，不必逐筆手動校正。
+- **AutoResearch 評分方式**：網頁上隨時可選 default / mae / exact / ensemble。
 
 ## 環境建置（uv + .venv，不影響既有環境）
 
@@ -22,10 +28,10 @@ uv run python scripts/check_licenses.py   # 檢查所有依賴授權
 
 ```powershell
 uv run escount --version
-uv run escount legacy-count run-all --data-root Data --output-root outputs/es_counting
+uv run escount legacy-count run-all --data-root Data --output-root Output/_legacy/es_counting
 uv run escount legacy-count calibrate --scenario Data/T-type
-uv run escount legacy-count predict --params outputs/es_counting/T-type --input <資料夾或檔案> --output outputs/pred
-uv run escount legacy-rotate --input Data/T-type/160.png --output-dir outputs/rotation_160
+uv run escount legacy-count predict --params Output/_legacy/es_counting/T-type --input <資料夾或檔案> --output Output/_legacy/pred
+uv run escount legacy-rotate --input Data/T-type/160.png --output-dir Output/_legacy/rotation_160
 ```
 
 ## 排除的專案（Ring-type 例外）
