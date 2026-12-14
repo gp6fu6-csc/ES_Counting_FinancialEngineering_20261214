@@ -1,0 +1,21 @@
+# data and every generated output (models, inference, reports, AutoResearch, caches); never committed
+Data/
+Output/
+*.7z
+*.pdf
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+# python / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+# local agent workspace files (not project content)
+.agents/
+.kiro/
+*.zip

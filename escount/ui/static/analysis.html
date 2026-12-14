@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESCounting V4 · 分析</title>
+  <link rel="stylesheet" href="/ui/app.css">
+  <link rel="stylesheet" href="/ui/analysis.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <header class="topbar">
+    <h1>ESCounting V4<span>預測結果分析 Analysis</span></h1>
+    <nav aria-label="頁面">
+      <a href="/ui/calibration.html">校正</a>
+      <a href="/ui/training.html">訓練</a>
+      <a href="/ui/results.html">結果</a>
+      <a href="/ui/analysis.html" class="active" aria-current="page">分析</a>
+    </nav>
+  </header>
+  <main class="layout results">
+    <aside class="panel side" aria-label="已完成訓練的資料集">
+      <h2>已完成訓練的資料集</h2>
+      <p class="hint">點一下選取（反白），連點兩下取消。可選多個。</p>
+      <ul class="pick" role="listbox" aria-multiselectable="true">
+        <li v-for="c in cases" :key="c.case" :class="{ selected: selected.includes(c.case) }"
+            role="option" :aria-selected="selected.includes(c.case)"
+            @click="select(c.case)" @dblclick.prevent="deselect(c.case)">
+          <span>{{ c.case }}</span>
+          <small>{{ c.has_inference ? "推論 " + c.inference : "需補跑推論" }} · {{ c.has_test ? "test " + c.test_images + " 張" : "無 test" }}</small>
+        </li>
+      </ul>
+      <p class="hint" v-if="!cases.length">還沒有完成訓練的資料集（需要 Output/&lt;資料夾&gt;/model/manifest.json）。</p>
+      <label class="check"><input type="checkbox" v-model="variants" @change="load"> 同時列出條帶方案（&lt;資料夾&gt;@&lt;方案&gt;）</label>
+      <label class="check"><input type="checkbox" v-model="infer"> 沒有推論結果時自動補跑推論</label>
+      <label class="check"><input type="checkbox" v-model="curves"> 加入準確度隨訓練進度的曲線（輪數、AutoResearch trial；較慢）</label>
+      <label class="field"><span>圖例文字：Training（留空 = Training（訓練資料））</span>
+        <input type="text" maxlength="60" v-model="trainLabel" placeholder="Training（訓練資料）"></label>
+      <label class="field"><span>圖例文字：Testing（留空 = Testing（測試資料））</span>
+        <input type="text" maxlength="60" v-model="testLabel" placeholder="Testing（測試資料）"></label>
+      <div class="actions">
+        <button @click="selected = cases.map((c) => c.case)" :disabled="!cases.length || busy">全選</button>
+        <button @click="selected = []" :disabled="!selected.length || busy">清除</button>
+      </div>
+      <button class="primary" @click="build" :disabled="!selected.length || busy">
+        {{ busy ? "產生中…（補跑推論可能需要數分鐘）" : "產生報告（" + selected.length + " 個資料集）" }}</button>
+      <p class="error" v-if="error">{{ error }}</p>
+    </aside>
+    <section class="panel main" aria-label="報告">
+      <h2>報告</h2>
+      <p class="hint" v-if="!report">選取資料集後按「產生報告」。報告只使用所選資料集的 Training 與 Testing 結果。</p>
+      <template v-if="report">
+        <p><a :href="report.url" target="_blank" rel="noopener">在新視窗開啟</a>　（檔案：Output/reports/analysis/{{ report.stamp }}/）</p>
+        <iframe class="report-frame" :src="report.url" title="分析報告"></iframe>
+      </template>
+    </section>
+  </main>
+</div>
+<script src="/ui/vendor/vue.global.prod.js"></script>
+<script src="/ui/common.js"></script>
+<script src="/ui/analysis.js"></script>
+</body>
+</html>

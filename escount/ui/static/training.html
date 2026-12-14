@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESCounting V4 · 訓練</title>
+  <link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <header class="topbar">
+    <h1>ESCounting V4<span>訓練 Training</span></h1>
+    <nav aria-label="頁面">
+      <a href="/ui/calibration.html">校正</a>
+      <a href="/ui/training.html" class="active" aria-current="page">訓練</a>
+      <a href="/ui/results.html">結果</a>
+      <a href="/ui/analysis.html">分析</a>
+    </nav>
+  </header>
+
+  <main class="layout results">
+    <aside class="panel side" aria-label="專案">
+      <label class="field"><span>選擇資料夾</span>
+        <select v-model="caseId" @change="caseChanged">
+          <option disabled value="">— 選擇專案 —</option>
+          <option v-for="c in cases" :key="c" :value="c">{{ c }}</option>
+        </select>
+      </label>
+      <label class="field"><span>條帶方案（逐步訓練用）</span>
+        <select v-model="variantId" @change="refresh" :disabled="!caseId">
+          <option value="">(預設) 專案 project.json</option>
+          <option v-for="v in variantNames" :key="v" :value="v">{{ v }}</option>
+        </select>
+      </label>
+      <label class="field"><span>訓練裝置</span>
+        <select v-model="device">
+          <option value="cuda">GPU (CUDA，無 GPU 時自動改用 CPU)</option>
+          <option value="cpu">CPU</option>
+        </select>
+      </label>
+      <div class="field"><span>刪除此資料集產生的資料（模型、特徵、分析結果）</span>
+        <label v-if="!variantId"><input type="checkbox" v-model="purgeOpts.with_variants"> 連同所有條帶方案</label>
+        <label><input type="checkbox" v-model="purgeOpts.research"> 含 AutoResearch 紀錄</label>
+        <label><input type="checkbox" v-model="purgeOpts.all_files"> 含校正（project.json、比例模型）</label>
+        <button @click="purge" :disabled="!caseId || job.status === 'running'">刪除資料</button>
+      </div>
+      <p class="hint">依序完成 0 → 4。每一步完成後，下一步的按鈕才會啟用。同一時間只能執行一個工作。</p>
+      <p class="hint">下方「ROI 方案批次訓練」可一次訓練多個資料夾 × 多個條帶方案，並保留每次訓練的設定與結果。</p>
+    </aside>
+
+    <section class="panel main" aria-label="訓練步驟">
+      <h2>ROI 方案批次訓練（多資料夾 × 多條帶方案，依序執行）</h2>
+      <div class="batch">
+        <div class="field"><span>資料夾（可複選）</span>
+          <div class="checks" role="group" aria-label="資料夾">
+            <label v-for="c in cases" :key="c"><input type="checkbox" :value="c" v-model="batch.cases"> {{ c }}</label>
+          </div>
+        </div>
+        <div class="field"><span>條帶方案（可複選）</span>
+          <div class="checks" role="group" aria-label="條帶方案">
+            <label v-for="v in overview.variants" :key="v.name"><input type="checkbox" :value="v.name" v-model="batch.variants">
+              {{ v.name }} · N={{ v.strip_params.n }} w={{ v.strip_params.w }} D={{ v.strip_params.pitch }}</label>
+            <span class="hint" v-if="!overview.variants.length">尚無方案：到校正頁「(b) 計片條帶」另存。</span>
+          </div>
+        </div>
+        <div>
+          <label class="field"><span>最多 ROI（最少 ROI 挑選上限）</span>
+            <input type="number" min="1" max="200" v-model.number="batch.max_rois"></label>
+          <label class="field"><span>每張影像訓練取樣列數</span>
+            <input type="number" min="10" max="100000" v-model.number="batch.max_rows_per_image"></label>
+        </div>
+        <div>
+          <label class="check"><input type="checkbox" v-model="batch.research"> 執行 AutoResearch 並輸出研究報告</label>
+          <p class="hint" v-if="!batch.research">不勾選：只訓練各組，不做研究也不產生報告。</p>
+          <label class="field" v-if="batch.research"><span>AutoResearch trials（建議先 3–5 次試跑）</span>
+            <input type="number" min="1" max="500" v-model.number="batch.trials"></label>
+          <label class="field"><span>AutoResearch 評分方式（軌道）{{ batch.research ? "" : "：勾選上方才會執行" }}</span>
+            <select v-model="batch.track" :disabled="!batch.research">
+              <option value="default">default（完全命中率）</option>
+              <option value="mae">mae（最小平均誤差）</option>
+              <option value="exact">exact（Soft-loss + 分類器）</option>
+              <option value="ensemble">ensemble（低資源 ML 混合）</option>
+            </select></label>
+        </div>
+        <div>
+          <label class="field"><span>模板資料夾（選用）</span>
+            <select v-model="batch.template">
+              <option value="">不使用（各資料夾需已校正）</option>
+              <option v-for="c in cases" :key="c" :value="c">{{ c }}</option>
+            </select></label>
+          <p class="hint">選了模板：已校正的資料夾維持不變，尚未校正的資料夾自動套用模板的遮罩、旋轉 ROI、條帶（旋轉角度用自己的影像重新估算），訓練時不必先到校正頁。</p>
+        </div>
+        <div>
+          <label class="field"><span>備註（存入 run.json）</span>
+            <input type="text" maxlength="200" v-model="batch.note" placeholder="例：第二批、新增影像後"></label>
+          <label class="check"><input type="checkbox" v-model="batch.infer"> 訓練後分析全部影像（結果頁需要）</label>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="primary" @click="startBatch" :disabled="job.status === 'running' || !batchPairs">
+          開始批次訓練（{{ batchPairs }} 組：{{ batch.cases.length }} 資料夾 × {{ batch.variants.length }} 方案，裝置 {{ device }}）</button>
+        <a v-if="batch.cases.length" :href="'/ui/results.html?case=' + encodeURIComponent(batch.cases[0])"><button>前往結果頁</button></a>
+      </div>
+      <details class="help">
+        <summary>批次訓練參數與輸出位置說明</summary>
+        <dl>
+          <dt>資料夾 × 條帶方案</dt>
+          <dd>每個「資料夾 + 方案」各訓練一次（依序，不並行），例如 2 個資料夾 × 3 個方案 = 6 次。方案若在某資料夾尚不存在，會沿用另一資料夾同名方案的條帶參數自動建立。方案共用資料夾已儲存的遮罩與旋轉校正，只改計片條帶（N、w、D、距邊、位移）。</dd>
+          <dt>條帶方案影響什麼</dt>
+          <dd>條帶只決定「全部 ROI」模式的 N 組條帶與其整合模型；「最少 ROI」是從候選庫自動挑選，不隨條帶改變，同一資料夾各方案的最少 ROI 結果會接近。每次訓練仍完整執行 1 → 4 步。</dd>
+          <dt>最多 ROI（--max-rois）</dt>
+          <dd>最少 ROI 貪婪挑選的組數上限（預設 25，通常只會選出 2–8 組）。</dd>
+          <dt>每張影像訓練取樣列數（--max-rows-per-image）</dt>
+          <dd>每張影像最多取多少列 ROI 特徵訓練模型（預設 1000）。調高訓練較慢但資料較完整。</dd>
+          <dt>執行 AutoResearch 並輸出研究報告（--trials N --report）</dt>
+          <dd>勾選後：每個資料夾先做一次 AutoResearch → 依序訓練全部組別 → 最後產生研究報告與方案比較表 variants_summary.csv（見下方輸出位置）。不勾選：只訓練，不做研究也不產生報告。研究或報告失敗不會中斷訓練，會記在日誌與 run.json。</dd>
+          <dt>AutoResearch trials（--trials）</dt>
+          <dd>Optuna TPE 超參數搜尋的次數。每個 trial 為一組候選設定：條帶寬度 w、間距 D、使用的財務指標、模型種類與參數、聚合方式、ROI 上限；以「留一影像（LOIO）完全命中率」評分，命中率最高者寫入 best_params.json。0 代表略過。同一資料夾只搜尋一次（它自行搜尋 w、D，與條帶方案無關），同一個 Optuna 資料庫可重複執行並累加 trials（可續跑）。建議先用 3–5 次試跑，再依耗時調高。</dd>
+          <dt>AutoResearch 評分方式 / 軌道（--track）</dt>
+          <dd>default＝完全命中率；mae＝最小平均絕對誤差；exact＝Soft-loss + 分類器；ensemble＝低資源多模型混合。搜尋結果只「記錄」到每次訓練的 run.json 供比對，不會自動取代推論用模型。</dd>
+          <dt>模板資料夾（--template）</dt>
+          <dd>以一個已校正的資料夾為模板（例如 BL_180-200）。選取的資料夾中，尚無 project.json 者會先自動執行 copy-params：複製模板的有效區域遮罩（寫入該資料夾的 background_BW.png）、旋轉 ROI、計片條帶與高度模型，旋轉角度則用該資料夾自己的參考影像重新估算；影像尺寸不同或校正品質不合格者會中止並列出資料夾名稱。已校正的資料夾不會被覆蓋。</dd>
+          <dt>訓練裝置</dt>
+          <dd>左側選擇 GPU(CUDA) 或 CPU；沒有可用 GPU 時 XGBoost 自動改用 CPU。</dd>
+          <dt>分析全部影像（infer）</dt>
+          <dd>訓練後以該模型分析資料夾所有影像，結果頁才會顯示預測與 ✱ 標記。</dd>
+          <dt>輸出位置</dt>
+          <dd>
+            模型（最近一次）：Output/&lt;資料夾&gt;@&lt;方案&gt;/model/<br>
+            每次訓練的紀錄與模型備份：Output/&lt;資料夾&gt;@&lt;方案&gt;/runs/&lt;時間&gt;/（run.json、model/）<br>
+            特徵快取：Output/_cache/features/&lt;資料夾&gt;@&lt;方案&gt;/<br>
+            分析結果：Output/&lt;資料夾&gt;@&lt;方案&gt;/inference/&lt;run&gt;~&lt;時間&gt;/<br>
+            研究報告（勾選 AutoResearch 時）：Output/reports/research_report/latest/report.html（其他軌道加 _軌道名稱）；方案比較表：同資料夾的 variants_summary.csv<br>
+            AutoResearch：Output/reports/autoresearch/candidates/&lt;資料夾&gt;/best_params.json、.../research/（結果頁「條帶方案 / 訓練紀錄」可切換檢視）
+          </dd>
+        </dl>
+      </details>
+      <h2>逐步訓練（目前方案：{{ variantId || '預設' }}）</h2>
+      <ol class="steps" v-if="caseId">
+        <li v-for="s in steps" :key="s.key" :class="{ done: status[s.key], next: s.key === nextStep }">
+          <div class="step-head">
+            <span class="badge">{{ status[s.key] ? '✔ 已完成' : (s.key === nextStep ? '▶ 下一步' : '未完成') }}</span>
+            <strong>{{ s.title }}</strong>
+          </div>
+          <p class="hint">{{ s.desc }}</p>
+          <a v-if="s.key === 'calibrate'" :href="'/ui/calibration.html?case=' + encodeURIComponent(caseId)">
+            <button>前往校正頁</button></a>
+          <a v-else-if="s.key === 'height'" :href="'/ui/calibration.html?tab=ratio&case=' + encodeURIComponent(caseId)">
+            <button>前往比例校正</button></a>
+          <a v-else-if="s.key === 'results'" :href="'/ui/results.html?case=' + encodeURIComponent(fullCase)">
+            <button :disabled="!status.select">前往結果頁</button></a>
+          <div v-else-if="s.key === 'select'" style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button @click="run('select')" :disabled="!canRun('select')">
+              {{ status.select ? '重新執行' : '執行' }} 步驟 3 (挑選最少 ROI + 建立全部 ROI 模型)
+            </button>
+            <button style="background: #2a2e3d; border-color: #4a5568;" @click="run('all_rois')" :disabled="!canRun('all_rois')">
+              僅建立全部 ROI 整合模型 (all-rois)
+            </button>
+          </div>
+          <button v-else @click="run(s.key)" :disabled="!canRun(s.key)">
+            {{ status[s.key] ? '重新執行' : '執行' }}{{ s.title }}</button>
+        </li>
+      </ol>
+      <p class="error" v-if="error" role="alert">{{ error }}</p>
+      <div v-if="job.step">
+        <h2 class="job-title">工作：{{ job.case }} / {{ job.step }} ·
+          <span :class="job.status === 'failed' ? 'error' : 'ok'">{{ statusText }}</span></h2>
+        <pre class="log" ref="log" aria-live="polite">{{ job.log.join('\n') }}</pre>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="/ui/vendor/vue.global.prod.js"></script>
+<script src="/ui/common.js"></script>
+<script src="/ui/training.js"></script>
+</body>
+</html>
